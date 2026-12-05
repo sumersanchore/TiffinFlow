@@ -21,6 +21,8 @@ export const authenticate:RequestHandler=async(req,res,next)=>{
     if(typeof claims==='string'||!claims.jti)throw Error()
     sid=claims.jti
   }catch{throw new HttpError(401,'Sign in to continue')}
+  // Explicit connection preserves Prisma's initialization error code.
+  await db.$connect()
   const session=await db.session.findUnique({where:{id:sid},include:{admin:{select:publicAdmin}}})
   if(!session || session.expiresAt<=new Date())throw new HttpError(401,'Your session has expired. Sign in again.')
   res.locals.admin=session.admin
@@ -30,6 +32,7 @@ export const authenticate:RequestHandler=async(req,res,next)=>{
 export const auth=Router()
 auth.post('/login',rateLimit({windowMs:15*60_000,limit:12,standardHeaders:'draft-7',legacyHeaders:false,skipSuccessfulRequests:true,message:{success:false,message:'Too many attempts. Try again in 15 minutes.'}}),async(req,res)=>{
   const {identifier,password}=z.object({identifier:z.string().trim().min(1).max(320),password:z.string().min(1).max(128)}).parse(req.body)
+  await db.$connect()
   const admin=await db.admin.findFirst({where:{OR:[{email:identifier.toLowerCase()},{phone:identifier}]}})
   const matches=await bcrypt.compare(password,admin?.passwordHash||dummyHash)
   if(!admin||!matches || Buffer.byteLength(password)>72)throw new HttpError(401,'Email, phone number or password is incorrect')
